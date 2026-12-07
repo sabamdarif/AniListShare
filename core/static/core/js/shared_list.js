@@ -29,6 +29,7 @@
   function buildTabs() {
     var html = "";
     DATA.forEach(function (cat, idx) {
+      var count = (cat.animes || []).length;
       html +=
         '<div class="category_tab_wrapper' +
         (idx === 0 ? " active" : "") +
@@ -38,7 +39,12 @@
         '" data-cat-idx="' +
         idx +
         '">' +
+        '<span class="category_tab_name">' +
         escapeHtml(cat.name) +
+        "</span>" +
+        '<span class="category_tab_count">' +
+        count +
+        "</span>" +
         "</button></div>";
     });
     tabsContainer.innerHTML = html;

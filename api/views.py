@@ -1,7 +1,7 @@
 import secrets
 
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import Count, Max
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, status
 from rest_framework.authentication import SessionAuthentication
@@ -41,7 +41,13 @@ class CategoryListCreateApiView(generics.ListCreateAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return super().get_queryset().filter(user=self.request.user)
+        return (
+            super()
+            .get_queryset()
+            .filter(user=self.request.user)
+            .annotate(anime_count=Count("animes"))
+            .order_by("order")
+        )
 
     def perform_create(self, serializer):
         qs = Category.objects.filter(user=self.request.user)
@@ -62,7 +68,13 @@ class CategoryDetailApiView(generics.RetrieveUpdateDestroyAPIView):
     lookup_url_kwarg = "pk"
 
     def get_queryset(self):
-        return super().get_queryset().filter(user=self.request.user)
+        return (
+            super()
+            .get_queryset()
+            .filter(user=self.request.user)
+            .annotate(anime_count=Count("animes"))
+            .order_by("order")
+        )
 
     def perform_destroy(self, instance):
         user = instance.user

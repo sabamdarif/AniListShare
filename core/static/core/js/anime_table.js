@@ -43,6 +43,28 @@
     }
   }
 
+  function setCategoryTabCount(catId, count) {
+    if (catId == null) return;
+    var btn = tabsContainer.querySelector(
+      '.category_tab[data-category-id="' + catId + '"]',
+    );
+    if (!btn) return;
+    var safeCount = Math.max(0, Number(count) || 0);
+    btn.dataset.animeCount = String(safeCount);
+    var countEl = btn.querySelector(".category_tab_count");
+    if (countEl) countEl.textContent = String(safeCount);
+  }
+
+  function adjustCategoryTabCount(catId, delta) {
+    if (catId == null) return;
+    var btn = tabsContainer.querySelector(
+      '.category_tab[data-category-id="' + catId + '"]',
+    );
+    if (!btn) return;
+    var current = parseInt(btn.dataset.animeCount || "0", 10) || 0;
+    setCategoryTabCount(catId, current + delta);
+  }
+
   function showSkeleton(rows) {
     var i, html;
     if (isMobile()) {
@@ -340,7 +362,10 @@
 
   function render(animeList) {
     lastList = animeList;
-    if (_currentCategoryId != null) animeCache.set(_currentCategoryId, lastList);
+    if (_currentCategoryId != null) {
+      animeCache.set(_currentCategoryId, lastList);
+      setCategoryTabCount(_currentCategoryId, lastList.length);
+    }
     var filtered = window.AnimeFilter
       ? window.AnimeFilter.applyFilters(animeList)
       : animeList;
@@ -545,14 +570,32 @@
 
   window.clearAnimeCache = function () {
     animeCache.clear();
+    apiFetch("/api/v1/categories/", {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    })
+      .then(function (res) {
+        return res.ok ? res.json() : null;
+      })
+      .then(function (cats) {
+        var list = Array.isArray(cats) ? cats : (cats && cats.results) || [];
+        list.forEach(function (cat) {
+          if (cat.anime_count != null) {
+            setCategoryTabCount(cat.id, cat.anime_count);
+          }
+        });
+      })
+      .catch(function () {});
   };
 
   window.addLocalAnime = function (anime, catId) {
     if (catId != null && Number(catId) !== _currentCategoryId) {
       // Off-screen add: only a category already loaded this session has a
       // cache entry to update; the rest fetch fresh when opened.
-      var cached = animeCache.get(Number(catId));
+      var targetId = Number(catId);
+      var cached = animeCache.get(targetId);
       if (cached) cached.push(anime);
+      adjustCategoryTabCount(targetId, 1);
       return;
     }
     if (_currentCategoryId === null) return;
@@ -1359,10 +1402,23 @@
         wrapper.className = "category_tab_wrapper";
         wrapper.dataset.categoryId = cat.id;
 
+        var count = cat.anime_count != null ? Number(cat.anime_count) : 0;
         var btn = document.createElement("button");
         btn.className = "category_tab";
         btn.dataset.categoryId = cat.id;
-        btn.textContent = cat.name;
+        btn.dataset.categoryName = cat.name;
+        btn.dataset.animeCount = String(count);
+
+        var nameSpan = document.createElement("span");
+        nameSpan.className = "category_tab_name";
+        nameSpan.textContent = cat.name;
+
+        var countSpan = document.createElement("span");
+        countSpan.className = "category_tab_count";
+        countSpan.textContent = String(count);
+
+        btn.appendChild(nameSpan);
+        btn.appendChild(countSpan);
 
         var editBtn = document.createElement("button");
         editBtn.className = "category_edit_btn";

@@ -119,11 +119,16 @@ class AnimeSerializer(serializers.ModelSerializer):
 
 class CategorySerializer(serializers.ModelSerializer):
     id = serializers.IntegerField(source="user_category_id", read_only=True)
+    anime_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Category
-        fields = ("id", "name", "order")
-        read_only_fields = ("id",)
+        fields = ("id", "name", "order", "anime_count")
+        read_only_fields = ("id", "anime_count")
+
+    def get_anime_count(self, obj):
+        count = getattr(obj, "anime_count", None)
+        return count if count is not None else obj.animes.count()
 
     def validate_order(self, value):
         if value < 0:

@@ -19,7 +19,14 @@
   // key -> { results, capped, derived }. See narrowFrom for what the flags gate.
   var cache = new Map();
   var inFlight = null;
+  var inFlightKey = "";
   var activeIdx = -1;
+  var renderedDesktopKey = "";
+  var pendingDesktopEnterKey = "";
+  var renderedMobileKey = "";
+  var pendingMobileEnterKey = "";
+  var lastEmptyDesktopQuery = "";
+  var lastEmptyMobileQuery = "";
 
   var desktopInput = document.querySelector("#header_search_section input");
   var suggestionsBox = document.getElementById("search_suggestions");
@@ -65,14 +72,22 @@
 
   function debounce(fn, ms) {
     var timer;
-    return function () {
+    function debounced() {
       var ctx = this,
         args = arguments;
       clearTimeout(timer);
       timer = setTimeout(function () {
+        timer = null;
         fn.apply(ctx, args);
       }, ms);
+    }
+    debounced.cancel = function () {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
     };
+    return debounced;
   }
 
   /* ── Query ── */
@@ -127,6 +142,7 @@
       if (inFlight) {
         inFlight.abort();
         inFlight = null;
+        inFlightKey = "";
         hideLoading();
       }
       done([], q, key.length ? "short" : "empty");
@@ -143,6 +159,7 @@
     if (inFlight) inFlight.abort();
     var controller = new AbortController();
     inFlight = controller;
+    inFlightKey = key;
     showLoading();
 
     settled().then(function () {
@@ -181,6 +198,7 @@
         });
         if (inFlight === controller) {
           inFlight = null;
+          inFlightKey = "";
           hideLoading();
         }
         done(list, q, "ok");
@@ -189,6 +207,7 @@
         if (err && err.name === "AbortError") return;
         if (inFlight === controller) {
           inFlight = null;
+          inFlightKey = "";
           hideLoading();
         }
         done([], q, err && err.message === "throttled" ? "throttled" : "error");
@@ -223,19 +242,29 @@
   function renderDesktopSuggestions(results, q, status) {
     if (!suggestionsBox) return;
     activeIdx = -1;
+    var key = normalizeKey(q);
 
     if (status === "empty") {
+      renderedDesktopKey = "";
+      pendingDesktopEnterKey = "";
+      lastEmptyDesktopQuery = "";
       suggestionsBox.classList.remove("search_open");
       suggestionsBox.innerHTML = "";
       return;
     }
 
+    renderedDesktopKey = key;
+
     if (!results.length) {
+      pendingDesktopEnterKey = "";
+      lastEmptyDesktopQuery = status === "ok" ? q : "";
       suggestionsBox.innerHTML =
         '<div class="search_empty">' + statusMessage(status, q) + "</div>";
       suggestionsBox.classList.add("search_open");
       return;
     }
+
+    lastEmptyDesktopQuery = "";
 
     var html = "";
     results.forEach(function (item, idx) {
@@ -267,6 +296,12 @@
 
     suggestionsBox.innerHTML = html;
     suggestionsBox.classList.add("search_open");
+
+    if (pendingDesktopEnterKey && pendingDesktopEnterKey === key) {
+      pendingDesktopEnterKey = "";
+      var firstItem = suggestionsBox.querySelector(".search_item");
+      if (firstItem) firstItem.click();
+    }
   }
 
   function closeDesktopSuggestions() {
@@ -275,6 +310,8 @@
       suggestionsBox.innerHTML = "";
     }
     activeIdx = -1;
+    renderedDesktopKey = "";
+    pendingDesktopEnterKey = "";
   }
 
   function doDesktopSearch() {
@@ -286,7 +323,12 @@
 
   if (desktopInput && suggestionsBox) {
     desktopInput.placeholder = "search anime from any category...";
-    desktopInput.addEventListener("input", debounce(doDesktopSearch, DEBOUNCE_MS));
+    var debouncedDesktopSearch = debounce(doDesktopSearch, DEBOUNCE_MS);
+    desktopInput.addEventListener("input", function () {
+      pendingDesktopEnterKey = "";
+      lastEmptyDesktopQuery = "";
+      debouncedDesktopSearch();
+    });
 
     desktopInput.addEventListener("focus", function () {
       if (desktopInput.value.trim()) doDesktopSearch();
@@ -294,6 +336,32 @@
 
     desktopInput.addEventListener("keydown", function (e) {
       var items = suggestionsBox.querySelectorAll(".search_item");
+
+      if (e.key === "Escape") {
+        closeDesktopSuggestions();
+        desktopInput.blur();
+        return;
+      }
+
+      if (e.key === "Enter") {
+        var currentKey = normalizeKey(desktopInput.value);
+        if (currentKey.length < MIN_QUERY) return;
+        e.preventDefault();
+        if (renderedDesktopKey === currentKey) {
+          if (items.length > 0) {
+            var targetIdx =
+              activeIdx >= 0 && activeIdx < items.length ? activeIdx : 0;
+            items[targetIdx].click();
+          }
+          return;
+        }
+        pendingDesktopEnterKey = currentKey;
+        debouncedDesktopSearch.cancel();
+        if (inFlight && inFlightKey === currentKey) return;
+        doDesktopSearch();
+        return;
+      }
+
       if (!items.length) return;
 
       if (e.key === "ArrowDown") {
@@ -304,12 +372,6 @@
         e.preventDefault();
         activeIdx = Math.max(activeIdx - 1, 0);
         updateActiveItem(items);
-      } else if (e.key === "Enter" && activeIdx >= 0) {
-        e.preventDefault();
-        items[activeIdx].click();
-      } else if (e.key === "Escape") {
-        closeDesktopSuggestions();
-        desktopInput.blur();
       }
     });
 
@@ -346,6 +408,9 @@
 
   function openMobileSearch() {
     if (!mOverlay || !mPanel) return;
+    lastEmptyMobileQuery = "";
+    renderedMobileKey = "";
+    pendingMobileEnterKey = "";
     mOverlay.classList.add("m_search_visible");
     mPanel.classList.add("m_search_visible");
     document.body.style.overflow = "hidden";
@@ -370,6 +435,8 @@
     mOverlay.classList.remove("m_search_visible");
     document.body.style.overflow = "";
     if (mInput) mInput.value = "";
+    renderedMobileKey = "";
+    pendingMobileEnterKey = "";
 
     var wrapper = document.getElementById("filter_controls_wrapper");
     if (wrapper && wrapper.classList.contains("mobile_embedded")) {
@@ -386,8 +453,12 @@
     if (!mResults) return;
 
     var wrapper = document.getElementById("filter_controls_wrapper");
+    var key = normalizeKey(q);
 
     if (status === "empty") {
+      renderedMobileKey = "";
+      pendingMobileEnterKey = "";
+      lastEmptyMobileQuery = "";
       if (wrapper && wrapper.classList.contains("mobile_embedded")) {
         mResults.style.display = "none";
         wrapper.style.display = "flex";
@@ -403,12 +474,17 @@
       wrapper.style.display = "none";
     }
     mResults.style.display = "block";
+    renderedMobileKey = key;
 
     if (!results.length) {
+      pendingMobileEnterKey = "";
+      lastEmptyMobileQuery = status === "ok" ? q : "";
       mResults.innerHTML =
         '<div class="m_search_empty">' + statusMessage(status, q) + "</div>";
       return;
     }
+
+    lastEmptyMobileQuery = "";
 
     var html = "";
     results.forEach(function (item) {
@@ -439,6 +515,12 @@
     });
 
     mResults.innerHTML = html;
+
+    if (pendingMobileEnterKey && pendingMobileEnterKey === key) {
+      pendingMobileEnterKey = "";
+      var firstItem = mResults.querySelector(".m_search_item");
+      if (firstItem) firstItem.click();
+    }
   }
 
   function doMobileSearch() {
@@ -467,7 +549,29 @@
   }
 
   if (mInput) {
-    mInput.addEventListener("input", debounce(doMobileSearch, DEBOUNCE_MS));
+    var debouncedMobileSearch = debounce(doMobileSearch, DEBOUNCE_MS);
+    mInput.addEventListener("input", function () {
+      pendingMobileEnterKey = "";
+      lastEmptyMobileQuery = "";
+      debouncedMobileSearch();
+    });
+
+    mInput.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") {
+        var currentKey = normalizeKey(mInput.value);
+        if (currentKey.length < MIN_QUERY) return;
+        e.preventDefault();
+        var items = mResults ? mResults.querySelectorAll(".m_search_item") : [];
+        if (renderedMobileKey === currentKey) {
+          if (items.length > 0) items[0].click();
+          return;
+        }
+        pendingMobileEnterKey = currentKey;
+        debouncedMobileSearch.cancel();
+        if (inFlight && inFlightKey === currentKey) return;
+        doMobileSearch();
+      }
+    });
   }
 
   if (mResults) {
@@ -574,6 +678,32 @@
   }
 
   window.refreshSearchIndex = invalidate;
+
+  window.getEmptySearchQuery = function () {
+    if (desktopInput) {
+      var val = desktopInput.value.trim();
+      if (
+        val &&
+        lastEmptyDesktopQuery &&
+        normalizeKey(val) === normalizeKey(lastEmptyDesktopQuery)
+      ) {
+        return val;
+      }
+    }
+    if (lastEmptyMobileQuery) {
+      var mobileQuery = lastEmptyMobileQuery;
+      lastEmptyMobileQuery = "";
+      return mobileQuery;
+    }
+    return "";
+  };
+
+  window.clearSearchBarQuery = function () {
+    lastEmptyDesktopQuery = "";
+    lastEmptyMobileQuery = "";
+    if (desktopInput) desktopInput.value = "";
+    closeDesktopSuggestions();
+  };
 
   // Every list write goes through one of these, so wrapping them is what keeps
   // search from serving a name the user just renamed or deleted.

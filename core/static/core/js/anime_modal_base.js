@@ -330,7 +330,10 @@
         // Name
         nameInput.value = prefill.name || "";
         _selectedName = prefill.name || "";
-        _selected = { name: prefill.name, image: prefill.thumbnail_url };
+        _selected =
+          prefill.id || prefill.thumbnail_url
+            ? { name: prefill.name, image: prefill.thumbnail_url }
+            : null;
         _selectedMalId = prefill.mal_id || null;
 
         // Thumbnail
@@ -390,6 +393,14 @@
       OV.style.display = "flex";
       requestAnimationFrame(() => OV.classList.add("aam_visible"));
       nameInput.focus();
+
+      if (prefill && prefill._autoSearch) {
+        const q = nameInput.value.trim();
+        if (q.length >= 2) {
+          spinner.style.display = "block";
+          searchAnime(q);
+        }
+      }
     }
 
     function close() {
@@ -406,6 +417,8 @@
 
     /* ── reset ── */
     function reset() {
+      clearTimeout(_debounce);
+      spinner.style.display = "none";
       _selected = null;
       _selectedName = "";
       _selectedMalId = null;
@@ -445,7 +458,10 @@
       tabs.forEach((t) => {
         const o = document.createElement("option");
         o.value = t.dataset.categoryId;
-        o.textContent = t.textContent.trim();
+        const nameEl = t.querySelector(".category_tab_name");
+        o.textContent =
+          t.dataset.categoryName ||
+          (nameEl ? nameEl.textContent.trim() : t.textContent.trim());
         catSelect.appendChild(o);
       });
       if (activeTab) {
@@ -496,6 +512,7 @@
       try {
         const r = await apiFetch(`${JIKAN}?q=${encodeURIComponent(q)}&limit=6`);
         const j = await r.json();
+        if (nameInput.value.trim() !== q) return;
         renderSuggestions(j.data || [], nameInput.value.trim());
       } catch {
         suggestions.textContent = "";

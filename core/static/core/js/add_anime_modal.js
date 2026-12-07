@@ -55,6 +55,10 @@
           window.refreshCurrentCategory();
         }
 
+        if (typeof window.clearSearchBarQuery === "function") {
+          window.clearSearchBarQuery();
+        }
+
         ctx.showToast(`"${payload.name}" added`);
       },
     });
@@ -65,7 +69,15 @@
         modal.showToast("Please create a category first");
         return;
       }
-      modal.open();
+      const emptyQuery =
+        typeof window.getEmptySearchQuery === "function"
+          ? window.getEmptySearchQuery()
+          : "";
+      if (emptyQuery) {
+        modal.open({ name: emptyQuery, _autoSearch: true });
+      } else {
+        modal.open();
+      }
     }
 
     document
